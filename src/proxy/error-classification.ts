@@ -106,6 +106,23 @@ export function isPreviousResponseNotFoundError(err: unknown): boolean {
     || (lower.includes("previous response with id") && lower.includes("not found"));
 }
 
+/** WebSocket transport failed while carrying a previous_response_id.
+ *
+ * The safe recovery is the same as stale previous_response_id: drop the
+ * reference and retry the same request as full-history replay once. This
+ * avoids surfacing "stream closed before response.completed" for transient
+ * upstream WS/LB closures when the client has provided enough history to
+ * replay.
+ */
+export function isPreviousResponseWebSocketTransportError(err: unknown): boolean {
+  if (!isCodexLike(err)) return false;
+  const rec = err as unknown as Record<string, unknown>;
+  if (rec.name === "PreviousResponseWebSocketError") return true;
+  const haystack = `${err.body} ${err.message}`.toLowerCase();
+  return haystack.includes("websocket failed while using previous_response_id")
+    || haystack.includes("websocket closed before terminal event");
+}
+
 /**
  * Check if an error indicates a stored function_call from the previous response
  * was not answered with a function_call_output in the current request. Upstream

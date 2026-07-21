@@ -127,7 +127,6 @@ export function createResponsesRoutes(
       store: false,
     };
 
-    codexRequest.useWebSocket = true;
     const forcedReview = c.req.path === "/v1/responses/review" || c.req.path === "/responses/review";
     const openAiSubagent =
       forcedReview
@@ -142,6 +141,7 @@ export function createResponsesRoutes(
     }
     if (typeof body.previous_response_id === "string") {
       codexRequest.previous_response_id = body.previous_response_id;
+      codexRequest.useWebSocket = true;
     }
     if (typeof body.prompt_cache_key === "string") {
       codexRequest.prompt_cache_key = body.prompt_cache_key;

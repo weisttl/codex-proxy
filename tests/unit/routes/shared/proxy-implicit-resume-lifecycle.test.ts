@@ -39,6 +39,40 @@ function makeAffinityLookup(options: {
 }
 
 describe("implicit resume lifecycle", () => {
+  it("logs conservative skip reasons without mutating the request", () => {
+    const request = makeProxyRequest();
+    const warn = vi.fn();
+
+    const lifecycle = createImplicitResumeLifecycle({
+      request,
+      snapshot: captureImplicitResumeRequestState(request),
+      affinityMap: makeAffinityLookup(),
+      tag: "Test",
+      implicitPrevRespId: "resp_implicit",
+      continuationInputStart: 2,
+      resumeEvaluationInput: {
+        implicitPrevRespId: "resp_implicit",
+        continuationInputStart: 2,
+        inputLength: 90,
+        preferredEntryId: "entry-1",
+        currentInstructions: "system-a",
+        storedInstructionsHash: "c38ad4c6a125984c19638a6db37117192367b6cec1e73825a9f1c09d60a59a92",
+        conservativeSkipReason: "conservative_input_items:90>80",
+      },
+      acquiredEntryId: "entry-1",
+      warn,
+    });
+
+    lifecycle.logSkippedWarnings();
+    lifecycle.activate();
+
+    expect(warn).toHaveBeenCalledWith(
+      "[Test] 隐式续链跳过：conservative_input_items:90>80，使用完整历史重放以降低 previous_response_id/WebSocket 断流风险",
+    );
+    expect(lifecycle.isActive()).toBe(false);
+    expect(request.codexRequest.previous_response_id).toBe("explicit-prev");
+  });
+
   it("logs skipped missing tool-call output ids without mutating the request", () => {
     const request = makeProxyRequest();
     const snapshot = captureImplicitResumeRequestState(request);

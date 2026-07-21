@@ -51,6 +51,22 @@ describe("ConfigSchema", () => {
     expect(result.update.auto_update).toBe(true);
     expect(result.update.show_update_dialog).toBe(false);
     expect(result.update.allow_prerelease).toBe(false);
+    expect(result.ws_pool).toEqual({
+      enabled: true,
+      max_age_ms: 3_300_000,
+      max_per_account: 8,
+    });
+    expect(result.implicit_resume).toEqual({
+      enabled: false,
+      conservative: {
+        enabled: true,
+        max_input_items: 80,
+        max_payload_bytes: 180_000,
+        max_continuation_items: 40,
+        max_tool_results: 8,
+        max_inline_function_calls: 8,
+      },
+    });
     expect(result.session.ttl_minutes).toBe(1440);
     expect(result.ollama).toEqual({
       enabled: false,

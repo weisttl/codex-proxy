@@ -219,6 +219,35 @@ describe("upstream direct routing without Codex auth", () => {
     pool.destroy();
   });
 
+  it("does not force WebSocket for authenticated /v1/messages requests without previous_response_id", async () => {
+    const pool = new AccountPool();
+    pool.addAccount("test-token-1");
+    const app = createMessagesRoutes(pool);
+
+    try {
+      const res = await app.request("/v1/messages", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "anthropic-version": "2023-06-01",
+        },
+        body: JSON.stringify({
+          model: "claude-opus-4-6",
+          max_tokens: 16,
+          messages: [{ role: "user", content: "hello" }],
+        }),
+      });
+
+      expect(res.status).toBe(200);
+      expect(mockHandleProxyRequest).toHaveBeenCalledTimes(1);
+      const [options] = mockHandleProxyRequest.mock.calls[0] as [{ req: { codexRequest: { previous_response_id?: string; useWebSocket?: boolean } } }];
+      expect(options.req.codexRequest.previous_response_id).toBeUndefined();
+      expect(options.req.codexRequest.useWebSocket).toBeUndefined();
+    } finally {
+      pool.destroy();
+    }
+  });
+
   it.each([
     {
       name: "chat",

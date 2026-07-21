@@ -68,7 +68,20 @@ vi.mock("@src/proxy/codex-api.js", () => {
 });
 
 vi.mock("@src/config.js", () => ({
-  getConfig: vi.fn(() => ({ auth: { request_interval_ms: 0 } })),
+  getConfig: vi.fn(() => ({
+    auth: { request_interval_ms: 0 },
+    implicit_resume: {
+      enabled: true,
+      conservative: {
+        enabled: true,
+        max_input_items: 80,
+        max_payload_bytes: 180_000,
+        max_continuation_items: 40,
+        max_tool_results: 8,
+        max_inline_function_calls: 8,
+      },
+    },
+  })),
 }));
 vi.mock("@src/utils/jitter.js", () => ({
   jitterInt: vi.fn((val: number) => val),

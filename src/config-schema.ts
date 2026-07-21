@@ -178,6 +178,25 @@ export const ConfigSchema = z.object({
      *  when a user opens many parallel conversations. */
     max_per_account: z.number().int().positive().default(8),
   }).default({}),
+  /** Conservative guardrails for proxy-inferred implicit resume.
+   *
+   * Explicit client-provided `previous_response_id` is left untouched. These
+   * settings only control the proxy's automatic optimization that replaces a
+   * full-history request with `previous_response_id + continuation`. Large
+   * Codex CLI traces are more likely to hit stale upstream response ids or
+   * WebSocket closes before `response.completed`; sending the full payload is
+   * more expensive but materially more reliable. */
+  implicit_resume: z.object({
+    enabled: z.boolean().default(false),
+    conservative: z.object({
+      enabled: z.boolean().default(true),
+      max_input_items: z.number().int().positive().default(80),
+      max_payload_bytes: z.number().int().positive().default(180_000),
+      max_continuation_items: z.number().int().positive().default(40),
+      max_tool_results: z.number().int().min(0).default(8),
+      max_inline_function_calls: z.number().int().min(0).default(8),
+    }).default({}),
+  }).default({}),
   ollama: z.object({
     enabled: z.boolean().default(false),
     host: z.string().default("127.0.0.1"),

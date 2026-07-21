@@ -1,4 +1,4 @@
-import { CodexApiError } from "@src/proxy/codex-api.js";
+import { CodexApiError, PreviousResponseWebSocketError } from "@src/proxy/codex-api.js";
 import type { ProxyRequest } from "@src/routes/shared/proxy-handler-types.js";
 import {
   applyProxyRetryRecoveryDecision,
@@ -72,6 +72,35 @@ describe("buildProxyRetryRecoveryDecision", () => {
     });
   });
 
+  it("builds a same-account retry decision for previous_response WebSocket transport errors", () => {
+    const decision = buildProxyRetryRecoveryDecision({
+      err: new PreviousResponseWebSocketError("WebSocket closed before terminal event: code=1006"),
+      tag: "Responses",
+      entryId: "e1",
+      stripAndRetryDone: false,
+      previousResponseId: "resp_ws",
+    });
+
+    expect(decision).toMatchObject({
+      action: "retry",
+      kind: "previous_response_ws_transport",
+      staleId: "resp_ws",
+    });
+    expect(decision.action === "retry" ? decision.logMessage : "").toContain("stripping and retrying same account");
+  });
+
+  it("does not retry previous_response WebSocket errors without a previous response id", () => {
+    const decision = buildProxyRetryRecoveryDecision({
+      err: new PreviousResponseWebSocketError("WebSocket closed before terminal event: code=1006"),
+      tag: "Responses",
+      entryId: "e1",
+      stripAndRetryDone: false,
+      previousResponseId: undefined,
+    });
+
+    expect(decision).toEqual({ action: "none" });
+  });
+
   it("does not retry when the strip-and-retry guard already fired", () => {
     const err = codexError(400, {
       type: "invalid_request_error",
@@ -138,6 +167,7 @@ describe("applyProxyRetryRecoveryDecision", () => {
     expect(restoreImplicitResumeRequest).toHaveBeenCalled();
     expect(request.codexRequest.previous_response_id).toBeUndefined();
     expect(request.codexRequest.turnState).toBeUndefined();
+    expect(request.codexRequest.useWebSocket).toBe(false);
   });
 
   it("leaves request and affinity state untouched when no recovery is needed", () => {

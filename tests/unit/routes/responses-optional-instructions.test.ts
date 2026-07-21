@@ -154,6 +154,24 @@ describe("/v1/responses — optional instructions", () => {
     expect(capturedCodexRequest).toBeDefined();
     const req = capturedCodexRequest as Record<string, unknown>;
     expect(req.instructions).toBe("");
+    expect(req.useWebSocket).toBeUndefined();
+  });
+
+  it("only enables WebSocket when previous_response_id is present", async () => {
+    await app.request("/v1/responses", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: "codex",
+        previous_response_id: "resp_prev_123",
+        input: [{ role: "user", content: "Continue" }],
+        stream: true,
+      }),
+    });
+
+    const req = capturedCodexRequest as Record<string, unknown>;
+    expect(req.previous_response_id).toBe("resp_prev_123");
+    expect(req.useWebSocket).toBe(true);
   });
 
   it("preserves instructions when provided as string", async () => {

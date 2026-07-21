@@ -87,6 +87,7 @@ export interface ImplicitResumeOpts {
    *  client is doing a self-contained full-history replay and we should NOT
    *  treat the absence of that id in session-affinity as "missing tool calls". */
   inlineFunctionCallIds?: string[];
+  conservativeSkipReason?: string | null;
 }
 
 /** Reason why implicit resume was rejected, or null if it would activate.
@@ -136,6 +137,9 @@ export function evaluateImplicitResume(opts: ImplicitResumeOpts):
   const unansweredCallIds = [...storedFunctionCallIds].filter((id) => !requiredSet.has(id));
   if (unansweredCallIds.length > 0) {
     return { active: false, reason: "unanswered_tool_calls", unansweredCallIds };
+  }
+  if (opts.conservativeSkipReason) {
+    return { active: false, reason: opts.conservativeSkipReason };
   }
   return { active: true, reason: null };
 }
@@ -195,4 +199,73 @@ export function isSelfContainedReplay(input: CodexResponsesRequest["input"]): bo
   if (outputs.length === 0) return false;
   const inlineCalls = new Set(getInlineFunctionCallIds(input));
   return outputs.every((id) => inlineCalls.has(id));
+}
+
+export interface ConservativeImplicitResumeLimits {
+  enabled: boolean;
+  max_input_items: number;
+  max_payload_bytes: number;
+  max_continuation_items: number;
+  max_tool_results: number;
+  max_inline_function_calls: number;
+}
+
+export interface AssessImplicitResumeRiskOptions {
+  request: CodexResponsesRequest;
+  continuationInputStart: number;
+  requiredFunctionCallOutputIds?: string[];
+  inlineFunctionCallIds?: string[];
+  limits: ConservativeImplicitResumeLimits;
+}
+
+export interface ImplicitResumeRiskAssessment {
+  skipReason: string | null;
+  payloadBytes: number;
+  inputItems: number;
+  continuationItems: number;
+  toolResults: number;
+  inlineFunctionCalls: number;
+}
+
+function conservativeReason(label: string, actual: number, limit: number): string {
+  return `conservative_${label}:${actual}>${limit}`;
+}
+
+/** Decide whether proxy-inferred implicit resume is too risky for this request.
+ *
+ * This deliberately does not apply to explicit `previous_response_id`: if the
+ * client chooses that protocol, we keep honoring it. The guard is only for the
+ * proxy optimization that slices a full-history request into a continuation.
+ */
+export function assessImplicitResumeRisk({
+  request,
+  continuationInputStart,
+  requiredFunctionCallOutputIds = [],
+  inlineFunctionCallIds = [],
+  limits,
+}: AssessImplicitResumeRiskOptions): ImplicitResumeRiskAssessment {
+  const payloadBytes = JSON.stringify(request).length;
+  const inputItems = request.input.length;
+  const continuationItems = Math.max(0, inputItems - continuationInputStart);
+  const toolResults = requiredFunctionCallOutputIds.length;
+  const inlineFunctionCalls = inlineFunctionCallIds.length;
+
+  if (!limits.enabled) {
+    return { skipReason: null, payloadBytes, inputItems, continuationItems, toolResults, inlineFunctionCalls };
+  }
+
+  let skipReason: string | null = null;
+  if (inputItems > limits.max_input_items) {
+    skipReason = conservativeReason("input_items", inputItems, limits.max_input_items);
+  } else if (payloadBytes > limits.max_payload_bytes) {
+    skipReason = conservativeReason("payload_bytes", payloadBytes, limits.max_payload_bytes);
+  } else if (continuationItems > limits.max_continuation_items) {
+    skipReason = conservativeReason("continuation_items", continuationItems, limits.max_continuation_items);
+  } else if (toolResults > limits.max_tool_results) {
+    skipReason = conservativeReason("tool_results", toolResults, limits.max_tool_results);
+  } else if (inlineFunctionCalls > limits.max_inline_function_calls) {
+    skipReason = conservativeReason("inline_function_calls", inlineFunctionCalls, limits.max_inline_function_calls);
+  }
+
+  return { skipReason, payloadBytes, inputItems, continuationItems, toolResults, inlineFunctionCalls };
 }

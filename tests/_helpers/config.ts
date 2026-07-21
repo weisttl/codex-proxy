@@ -5,6 +5,10 @@
 
 import type { AppConfig, FingerprintConfig } from "@src/config.js";
 
+type DeepPartial<T> = {
+  [K in keyof T]?: T[K] extends object ? DeepPartial<T[K]> : T[K];
+};
+
 /** Section-level partial overrides for createMockConfig. */
 export interface MockConfigOverrides {
   api?: Partial<AppConfig["api"]>;
@@ -15,6 +19,7 @@ export interface MockConfigOverrides {
   session?: Partial<AppConfig["session"]>;
   tls?: Partial<AppConfig["tls"]>;
   quota?: Partial<AppConfig["quota"]>;
+  implicit_resume?: DeepPartial<AppConfig["implicit_resume"]>;
   official_agent?: Partial<AppConfig["official_agent"]>;
 }
 
@@ -83,6 +88,17 @@ export function createMockConfig(overrides?: MockConfigOverrides): AppConfig {
       },
       skip_exhausted: true,
     },
+    implicit_resume: {
+      enabled: true,
+      conservative: {
+        enabled: true,
+        max_input_items: 80,
+        max_payload_bytes: 180_000,
+        max_continuation_items: 40,
+        max_tool_results: 8,
+        max_inline_function_calls: 8,
+      },
+    },
     official_agent: {
       enabled: false,
       api_key: null,
@@ -100,6 +116,14 @@ export function createMockConfig(overrides?: MockConfigOverrides): AppConfig {
     session: { ...base.session, ...overrides?.session },
     tls:     { ...base.tls,     ...overrides?.tls },
     quota:   { ...base.quota,   ...overrides?.quota },
+    implicit_resume: {
+      ...base.implicit_resume,
+      ...overrides?.implicit_resume,
+      conservative: {
+        ...base.implicit_resume.conservative,
+        ...overrides?.implicit_resume?.conservative,
+      },
+    },
     official_agent: { ...base.official_agent, ...overrides?.official_agent },
   });
 }

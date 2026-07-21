@@ -1,5 +1,6 @@
 import {
   isPreviousResponseNotFoundError,
+  isPreviousResponseWebSocketTransportError,
   isUnansweredFunctionCallError,
 } from "../../proxy/error-classification.js";
 import type { SessionAffinityMap } from "../../auth/session-affinity.js";
@@ -8,6 +9,7 @@ import { stripCodexErrorPrefix } from "./proxy-handler-utils.js";
 
 export type ProxyRetryRecoveryKind =
   | "previous_response_not_found"
+  | "previous_response_ws_transport"
   | "unanswered_function_call";
 
 export type ProxyRetryRecoveryDecision =
@@ -60,6 +62,18 @@ export function buildProxyRetryRecoveryDecision({
     };
   }
 
+  if (previousResponseId && isPreviousResponseWebSocketTransportError(err)) {
+    const message = stripCodexErrorPrefix(errorMessage(err)).slice(0, 200);
+    return {
+      action: "retry",
+      kind: "previous_response_ws_transport",
+      staleId: previousResponseId,
+      logMessage:
+        `[${tag}] Account ${entryId} | previous_response WebSocket transport failed ` +
+        `(id=${previousResponseId}): ${message}, stripping and retrying same account`,
+    };
+  }
+
   if (isUnansweredFunctionCallError(err)) {
     const message = stripCodexErrorPrefix(errorMessage(err)).slice(0, 200);
     return {
@@ -94,6 +108,7 @@ export function applyProxyRetryRecoveryDecision(
   restoreImplicitResumeRequest();
   request.codexRequest.previous_response_id = undefined;
   request.codexRequest.turnState = undefined;
+  request.codexRequest.useWebSocket = false;
   return true;
 }
 
@@ -150,4 +165,3 @@ export function applyCascadingBanDefense({
   }
   return true;
 }
-

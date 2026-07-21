@@ -9,6 +9,7 @@
 import { CodexApiError } from "../../proxy/codex-api.js";
 import {
   isPreviousResponseNotFoundError,
+  isPreviousResponseWebSocketTransportError,
   isUnansweredFunctionCallError,
 } from "../../proxy/error-classification.js";
 
@@ -23,7 +24,7 @@ export interface RetryState {
 
 export type RetryAction =
   | { type: "implicit_resume_replay" }
-  | { type: "strip_and_retry"; kind: "previous_response_not_found" | "unanswered_function_call" }
+  | { type: "strip_and_retry"; kind: "previous_response_not_found" | "previous_response_ws_transport" | "unanswered_function_call" }
   | { type: "error_handler_decides" }
   | { type: "not_codex_error" };
 
@@ -57,6 +58,9 @@ export function classifyRetryAction(
   if (!state.stripAndRetryDone) {
     if (isPreviousResponseNotFoundError(err)) {
       return { type: "strip_and_retry", kind: "previous_response_not_found" };
+    }
+    if (state.previousResponseId && isPreviousResponseWebSocketTransportError(err)) {
+      return { type: "strip_and_retry", kind: "previous_response_ws_transport" };
     }
     if (isUnansweredFunctionCallError(err)) {
       return { type: "strip_and_retry", kind: "unanswered_function_call" };

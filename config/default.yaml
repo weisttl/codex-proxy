@@ -60,6 +60,15 @@ quota:
 update:
   auto_update: true
   show_update_dialog: false
+implicit_resume:
+  enabled: false
+  conservative:
+    enabled: true
+    max_input_items: 80
+    max_payload_bytes: 180000
+    max_continuation_items: 40
+    max_tool_results: 8
+    max_inline_function_calls: 8
 ollama:
   enabled: false
   host: 127.0.0.1

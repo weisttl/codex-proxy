@@ -92,6 +92,14 @@ export function createImplicitResumeLifecycle(
     },
     logSkippedWarnings(): void {
       if (evaluation.active) return;
+      if (evaluation.reason?.startsWith("conservative_")) {
+        warn(
+          `[${tag}] 隐式续链跳过：${evaluation.reason}，使用完整历史重放以降低 previous_response_id/WebSocket 断流风险`,
+        );
+      }
+      if (evaluation.reason === "implicit_resume_disabled") {
+        warn(`[${tag}] 隐式续链跳过：implicit_resume.enabled=false`);
+      }
       if (evaluation.missingCallIds && evaluation.missingCallIds.length > 0) {
         warn(
           `[${tag}] 隐式续链跳过：上一轮 response 未记录 tool_result 对应的 call_id=` +

@@ -1,7 +1,9 @@
 import type { SessionAffinityMap } from "../../auth/session-affinity.js";
+import { getConfig } from "../../config.js";
 import type { ProxyRequest } from "./proxy-handler-types.js";
 import { computeVariantHash } from "./variant-hash.js";
 import {
+  assessImplicitResumeRisk,
   buildVariantIdentity,
   getContinuationInputStartIndex,
   getFunctionCallOutputIds,
@@ -37,6 +39,34 @@ export interface ProxySessionContext {
   preferredEntryId: string | null;
   explicitTurnState: string | null;
   resumeEvaluationInput: ProxyResumeEvaluationInput;
+  implicitResumeRisk: ReturnType<typeof assessImplicitResumeRisk> | null;
+}
+
+const DEFAULT_IMPLICIT_RESUME_CONFIG = {
+  enabled: false,
+  conservative: {
+    enabled: true,
+    max_input_items: 80,
+    max_payload_bytes: 180_000,
+    max_continuation_items: 40,
+    max_tool_results: 8,
+    max_inline_function_calls: 8,
+  },
+};
+
+function getImplicitResumeConfig(): typeof DEFAULT_IMPLICIT_RESUME_CONFIG {
+  const cfg = getConfig() as ReturnType<typeof getConfig> & {
+    implicit_resume?: Partial<typeof DEFAULT_IMPLICIT_RESUME_CONFIG> & {
+      conservative?: Partial<typeof DEFAULT_IMPLICIT_RESUME_CONFIG.conservative>;
+    };
+  };
+  return {
+    enabled: cfg.implicit_resume?.enabled ?? DEFAULT_IMPLICIT_RESUME_CONFIG.enabled,
+    conservative: {
+      ...DEFAULT_IMPLICIT_RESUME_CONFIG.conservative,
+      ...(cfg.implicit_resume?.conservative ?? {}),
+    },
+  };
 }
 
 export function buildProxySessionContext(
@@ -81,6 +111,19 @@ export function buildProxySessionContext(
   const inlineFunctionCallIds = implicitPrevRespId
     ? getInlineFunctionCallIds(codexRequest.input)
     : [];
+  const implicitResumeConfig = getImplicitResumeConfig();
+  const implicitResumeRisk = implicitPrevRespId
+    ? assessImplicitResumeRisk({
+        request: codexRequest,
+        continuationInputStart,
+        requiredFunctionCallOutputIds,
+        inlineFunctionCallIds,
+        limits: {
+          ...implicitResumeConfig.conservative,
+          enabled: implicitResumeConfig.enabled && implicitResumeConfig.conservative.enabled,
+        },
+      })
+    : null;
   const preferredEntryId =
     explicitPrevRespId
       ? affinityMap.lookup(explicitPrevRespId)
@@ -106,6 +149,7 @@ export function buildProxySessionContext(
     implicitStoredFunctionCallIds,
     preferredEntryId,
     explicitTurnState,
+    implicitResumeRisk,
     resumeEvaluationInput: {
       implicitPrevRespId,
       continuationInputStart,
@@ -116,6 +160,9 @@ export function buildProxySessionContext(
       requiredFunctionCallOutputIds,
       storedFunctionCallIds: implicitStoredFunctionCallIds,
       inlineFunctionCallIds,
+      conservativeSkipReason: implicitResumeConfig.enabled
+        ? implicitResumeRisk?.skipReason ?? null
+        : "implicit_resume_disabled",
     },
   };
 }

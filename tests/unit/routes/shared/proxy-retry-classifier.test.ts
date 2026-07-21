@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { classifyRetryAction, type RetryState } from "@src/routes/shared/proxy-retry-classifier.js";
-import { CodexApiError } from "@src/proxy/codex-api.js";
+import { CodexApiError, PreviousResponseWebSocketError } from "@src/proxy/codex-api.js";
 
 function makeError(status: number, body: string): CodexApiError {
   return new CodexApiError(status, body);
@@ -59,6 +59,17 @@ describe("classifyRetryAction", () => {
     it("returns strip_and_retry for unanswered function call", () => {
       const result = classifyRetryAction(unansweredFn, defaultState, neverReplayable);
       expect(result).toEqual({ type: "strip_and_retry", kind: "unanswered_function_call" });
+    });
+
+    it("returns strip_and_retry for previous_response WebSocket transport failures", () => {
+      const state: RetryState = { ...defaultState, previousResponseId: "resp_prev" };
+      const result = classifyRetryAction(new PreviousResponseWebSocketError("code=1006"), state, neverReplayable);
+      expect(result).toEqual({ type: "strip_and_retry", kind: "previous_response_ws_transport" });
+    });
+
+    it("does not strip previous_response WebSocket errors when there is no previous response id", () => {
+      const result = classifyRetryAction(new PreviousResponseWebSocketError("code=1006"), defaultState, neverReplayable);
+      expect(result.type).toBe("error_handler_decides");
     });
 
     it("does NOT strip when stripAndRetryDone is true (loop guard)", () => {

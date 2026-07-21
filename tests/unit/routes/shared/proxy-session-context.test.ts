@@ -1,15 +1,17 @@
 import { createHash } from "crypto";
 import { SessionAffinityMap } from "@src/auth/session-affinity.js";
+import { resetConfigForTesting, setConfigForTesting } from "@src/config.js";
 import type { CodexResponsesRequest } from "@src/proxy/codex-types.js";
 import { buildProxySessionContext } from "@src/routes/shared/proxy-session-context.js";
 import { buildVariantIdentity, resolvePromptCacheIdentity } from "@src/routes/shared/proxy-session-helpers.js";
+import { createMockConfig } from "@helpers/config.js";
 
 function sha256(s: string): string {
   return createHash("sha256").update(s).digest("hex");
 }
 import type { ProxyRequest } from "@src/routes/shared/proxy-handler-types.js";
 import { computeVariantHash } from "@src/routes/shared/variant-hash.js";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 const affinityMaps: SessionAffinityMap[] = [];
 
@@ -50,9 +52,14 @@ function variantHashFor(request: ProxyRequest): string {
 }
 
 describe("buildProxySessionContext", () => {
+  beforeEach(() => {
+    setConfigForTesting(createMockConfig());
+  });
+
   afterEach(() => {
     for (const affinityMap of affinityMaps) affinityMap.dispose();
     affinityMaps.length = 0;
+    resetConfigForTesting();
   });
 
   it("derives explicit previous-response affinity before account acquisition", () => {
@@ -167,6 +174,48 @@ describe("buildProxySessionContext", () => {
       requiredFunctionCallOutputIds: ["call_a"],
       storedFunctionCallIds: ["call_a"],
       inlineFunctionCallIds: ["call_a"],
+      conservativeSkipReason: null,
     });
+    expect(context.implicitResumeRisk?.skipReason).toBeNull();
+  });
+
+  it("flags high-risk implicit resume candidates for full-history replay", () => {
+    setConfigForTesting(createMockConfig({
+      implicit_resume: {
+        conservative: {
+          max_input_items: 3,
+        },
+      },
+    }));
+    const affinityMap = makeAffinityMap();
+    const request = makeProxyRequest({
+      clientConversationId: "client-thread-risky",
+      codexRequest: makeCodexRequest({
+        input: [
+          { role: "user", content: "one" },
+          { role: "assistant", content: "two" },
+          { role: "user", content: "three" },
+          { role: "assistant", content: "four" },
+          { role: "user", content: "five" },
+        ],
+      }),
+    });
+    const variantHash = variantHashFor(request);
+    affinityMap.record(
+      "resp_risky",
+      "entry-risky",
+      "client-thread-risky",
+      null,
+      "system",
+      55,
+      [],
+      variantHash,
+    );
+
+    const context = buildProxySessionContext({ request, affinityMap });
+
+    expect(context.implicitPrevRespId).toBe("resp_risky");
+    expect(context.implicitResumeRisk?.skipReason).toBe("conservative_input_items:5>3");
+    expect(context.resumeEvaluationInput.conservativeSkipReason).toBe("conservative_input_items:5>3");
   });
 });

@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { PreviousResponseWebSocketError } from "@src/proxy/codex-api.js";
 import type { CodexResponsesRequest } from "@src/proxy/codex-api.js";
 import {
+  assessImplicitResumeRisk,
   evaluateImplicitResume,
   resolvePromptCacheIdentity,
   shouldActivateImplicitResume,
@@ -90,6 +91,24 @@ describe("shouldActivateImplicitResume", () => {
       currentInstructions: "system-b",
       storedInstructionsHash: "c38ad4c6a125984c19638a6db37117192367b6cec1e73825a9f1c09d60a59a92",
     })).toBe(false);
+  });
+
+  it("保守模式触发时禁止隐式续链，强制完整历史重放", () => {
+    const result = evaluateImplicitResume({
+      implicitPrevRespId: "resp_prev",
+      continuationInputStart: 2,
+      inputLength: 90,
+      preferredEntryId: "entry_1",
+      acquiredEntryId: "entry_1",
+      currentInstructions: "system-a",
+      storedInstructionsHash: "c38ad4c6a125984c19638a6db37117192367b6cec1e73825a9f1c09d60a59a92",
+      conservativeSkipReason: "conservative_input_items:90>80",
+    });
+
+    expect(result).toEqual({
+      active: false,
+      reason: "conservative_input_items:90>80",
+    });
   });
 
   it("回退到非 affinity 账号时禁止隐式续链", () => {
@@ -203,6 +222,50 @@ describe("shouldActivateImplicitResume", () => {
       inlineFunctionCallIds: ["call_x", "call_y"],
     });
     expect(result.reason).toBe("self_contained_replay");
+  });
+});
+
+describe("assessImplicitResumeRisk", () => {
+  it("超过 input item 阈值时建议跳过 implicit resume", () => {
+    const request = makeCodexRequest({
+      input: Array.from({ length: 81 }, (_, i) => ({ role: "user", content: `m${i}` })),
+    });
+
+    const risk = assessImplicitResumeRisk({
+      request,
+      continuationInputStart: 40,
+      limits: {
+        enabled: true,
+        max_input_items: 80,
+        max_payload_bytes: 1_000_000,
+        max_continuation_items: 80,
+        max_tool_results: 20,
+        max_inline_function_calls: 20,
+      },
+    });
+
+    expect(risk.skipReason).toBe("conservative_input_items:81>80");
+  });
+
+  it("保守模式关闭时不跳过", () => {
+    const request = makeCodexRequest({
+      input: Array.from({ length: 200 }, (_, i) => ({ role: "user", content: `m${i}` })),
+    });
+
+    const risk = assessImplicitResumeRisk({
+      request,
+      continuationInputStart: 0,
+      limits: {
+        enabled: false,
+        max_input_items: 1,
+        max_payload_bytes: 1,
+        max_continuation_items: 1,
+        max_tool_results: 0,
+        max_inline_function_calls: 0,
+      },
+    });
+
+    expect(risk.skipReason).toBeNull();
   });
 });
 

@@ -181,7 +181,7 @@ export function createMessagesRoutes(
       injectHostedWebSearch: !allowUnauthenticated,
       mapClaudeCodeWebSearch: !allowUnauthenticated && clientConversationId !== null,
     });
-    if (!allowUnauthenticated) {
+    if (!allowUnauthenticated && codexRequest.previous_response_id) {
       codexRequest.useWebSocket = true;
     }
     // Check after translation so suffix-parsed and config-default effort are included.
